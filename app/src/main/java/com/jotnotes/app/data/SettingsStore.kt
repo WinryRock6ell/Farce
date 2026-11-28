@@ -18,12 +18,14 @@ class SettingsStore(context: Context) {
     var dynamicColor by mutableStateOf(prefs.getBoolean(KEY_DYNAMIC, true))
         private set
 
-    fun setThemeMode(value: Int) {
+    // Named `update*` on purpose: a property setter already claims `setThemeMode` /
+    // `setDynamicColor` on the JVM, and an explicit function with that name clashes.
+    fun updateThemeMode(value: Int) {
         themeMode = value
         prefs.edit().putInt(KEY_THEME, value).apply()
     }
 
-    fun setDynamicColor(value: Boolean) {
+    fun updateDynamicColor(value: Boolean) {
         dynamicColor = value
         prefs.edit().putBoolean(KEY_DYNAMIC, value).apply()
     }

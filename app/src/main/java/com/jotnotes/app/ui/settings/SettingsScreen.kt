@@ -96,7 +96,7 @@ fun SettingsScreen(viewModel: AppViewModel, snackbar: SnackbarHostState) {
                 trailing = {
                     Switch(
                         checked = settings.dynamicColor,
-                        onCheckedChange = { settings.setDynamicColor(it) },
+                        onCheckedChange = { settings.updateDynamicColor(it) },
                     )
                 },
             )
@@ -144,7 +144,7 @@ fun SettingsScreen(viewModel: AppViewModel, snackbar: SnackbarHostState) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    settings.setThemeMode(value)
+                                    settings.updateThemeMode(value)
                                     showTheme = false
                                 }
                                 .padding(vertical = 10.dp),
@@ -153,7 +153,7 @@ fun SettingsScreen(viewModel: AppViewModel, snackbar: SnackbarHostState) {
                             RadioButton(
                                 selected = settings.themeMode == value,
                                 onClick = {
-                                    settings.setThemeMode(value)
+                                    settings.updateThemeMode(value)
                                     showTheme = false
                                 },
                             )
