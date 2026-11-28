@@ -18,9 +18,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -95,13 +95,11 @@ import com.jotnotes.app.ui.theme.isDarkTheme
 import com.jotnotes.app.ui.theme.noteBackground
 import com.jotnotes.app.util.Files
 import com.jotnotes.app.util.StyleKind
-import com.jotnotes.app.util.highlightColor
 import com.jotnotes.app.util.isActive
 import com.jotnotes.app.util.isBlankListItem
 import com.jotnotes.app.util.nextListMarker
 import com.jotnotes.app.util.remapSpans
 import com.jotnotes.app.util.splitSpans
-import com.jotnotes.app.util.toggleHighlight
 import com.jotnotes.app.util.toggleLineMarkers
 import com.jotnotes.app.util.toggleStyle
 import com.jotnotes.app.util.toAnnotated
@@ -113,7 +111,7 @@ import java.util.UUID
 
 private const val UNDO_GROUP_MS = 700L
 private const val UNDO_LIMIT = 80
-private const val SAVE_DELAY_MS = 500L
+private const val SAVE_DELAY_MS = 400L
 
 private val TitleStyle = TextStyle(
     fontSize = 22.sp,
@@ -135,6 +133,18 @@ private fun bodyStyle(fontScale: Int): TextStyle {
     )
 }
 
+/** Builds a value whose selection and composition always fit the current text. */
+private fun safeValue(block: NoteBlock, selection: TextRange?, composition: TextRange?): TextFieldValue {
+    val length = block.text.length
+    val safeSelection = (selection ?: TextRange(length)).let { range ->
+        TextRange(range.min.coerceIn(0, length), range.max.coerceIn(0, length))
+    }
+    val safeComposition = composition?.takeIf {
+        it.min in 0..length && it.max in 0..length && it.min <= it.max
+    }
+    return TextFieldValue(toAnnotated(block.text, block.spans), safeSelection, safeComposition)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHostState) {
@@ -154,12 +164,11 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
     var title by remember(noteId) { mutableStateOf(loaded.title) }
     var blocks by remember(noteId) {
         val base = loaded.blocks.ifEmpty { listOf(newTextBlock()) }
-        // Notes written before inline images kept pictures in the attachment list.
         val referenced = base.mapNotNull { it.imageId }.toSet()
         val orphans = loaded.attachments
             .filterNot { it.id in referenced }
             .map { NoteBlock(id = UUID.randomUUID().toString(), imageId = it.id) }
-        mutableStateOf((base + orphans).ifEmpty { listOf(newTextBlock()) })
+        mutableStateOf(base + orphans)
     }
     var attachments by remember(noteId) { mutableStateOf(loaded.attachments) }
     var palette by remember(noteId) { mutableStateOf(loaded.palette) }
@@ -182,7 +191,6 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
     var fontOpen by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
     var attachOpen by remember { mutableStateOf(false) }
-    var highlightOpen by remember { mutableStateOf(false) }
     var pendingRemove by remember { mutableStateOf<NoteBlock?>(null) }
 
     fun currentNote(): Note = loaded.copy(
@@ -191,12 +199,13 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
         attachments = attachments,
         palette = palette,
         fontScale = fontScale,
+        updatedAt = System.currentTimeMillis(),
     )
 
-    /**
-     * Snapshots are compared against the last snapshot time, not the last keystroke,
-     * otherwise one long typing burst would collapse into a single undo step.
-     */
+    fun persistNow() {
+        viewModel.persist(currentNote())
+    }
+
     fun edit(newBlocks: List<NoteBlock>, force: Boolean) {
         val now = SystemClock.uptimeMillis()
         if (force || now - lastSnapshotAt > UNDO_GROUP_MS) {
@@ -240,7 +249,8 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
         val oldText = block.text
         var text = newValue.text
         var selection = newValue.selection
-        val composition = newValue.composition
+        var composition = newValue.composition
+        var structural = false
 
         // Enter inside a list continues it with the next marker.
         if (text.length == oldText.length + 1 && selection.collapsed) {
@@ -252,15 +262,18 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
                     val firstContent = lineStart + line.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
                     text = text.removeRange(firstContent, cursor - 1)
                     selection = TextRange(firstContent)
+                    structural = true
                 } else {
                     val marker = nextListMarker(line)
                     if (marker != null) {
                         text = text.substring(0, cursor) + marker + text.substring(cursor)
                         selection = TextRange(cursor + marker.length)
+                        structural = true
                     }
                 }
             }
         }
+        if (structural) composition = null
 
         val spans = remapSpans(block.spans, oldText, text)
         updateBlock(block.id, { it.copy(text = text, spans = spans) }, force = false)
@@ -276,14 +289,7 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
         val selection = selectionOf(target) ?: return
         val updated = toggleStyle(block.spans, selection.min, selection.max, kind)
         updateBlock(target, { it.copy(spans = updated) }, force = true)
-    }
-
-    fun applyHighlight(index: Int) {
-        val target = activeBlockId ?: return
-        val block = blocks.firstOrNull { it.id == target } ?: return
-        val selection = selectionOf(target) ?: return
-        val updated = toggleHighlight(block.spans, selection.min, selection.max, index)
-        updateBlock(target, { it.copy(spans = updated) }, force = true)
+        persistNow()
     }
 
     fun toggleList(numbered: Boolean) {
@@ -294,13 +300,18 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
         val updated = remapSpans(block.spans, block.text, result.text)
         updateBlock(target, { it.copy(text = result.text, spans = updated) }, force = true)
         selections[target] = TextRange(result.selectionStart, result.selectionEnd)
+        compositions[target] = null
+        persistNow()
     }
 
     fun attach(attachment: Attachment) {
-        val target = blocks.firstOrNull { it.id == activeBlockId } ?: blocks.lastOrNull { it.imageId == null }
+        val target = blocks.firstOrNull { it.id == activeBlockId }
+            ?: blocks.lastOrNull { it.imageId == null }
         val marker = NoteBlock(id = UUID.randomUUID().toString(), imageId = attachment.id)
+        val afterId = UUID.randomUUID().toString()
+
         val newBlocks = if (target == null) {
-            listOf(NoteBlock(id = UUID.randomUUID().toString()), marker, newTextBlock())
+            listOf(NoteBlock(id = UUID.randomUUID().toString()), marker, NoteBlock(id = afterId))
         } else {
             val caret = (selections[target.id] ?: TextRange(target.text.length)).min
                 .coerceIn(0, target.text.length)
@@ -312,14 +323,24 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
                     } else {
                         add(block.copy(text = block.text.substring(0, caret), spans = leftSpans))
                         add(marker)
-                        add(NoteBlock(id = UUID.randomUUID().toString(), text = block.text.substring(caret), spans = rightSpans))
+                        add(NoteBlock(id = afterId, text = block.text.substring(caret), spans = rightSpans))
                     }
                 }
             }
         }
+
+        // Splitting shortens the block; a stale selection or IME composition would crash the field.
+        target?.let {
+            selections.remove(it.id)
+            compositions.remove(it.id)
+        }
+        selections.remove(afterId)
+        compositions.remove(afterId)
+
         attachments = attachments + attachment
         edit(newBlocks, force = true)
-        pendingFocus = newBlocks.lastOrNull { it.imageId == null && it.text.isEmpty() }?.id
+        persistNow()
+        pendingFocus = afterId
     }
 
     fun removeImageBlock(block: NoteBlock) {
@@ -328,6 +349,7 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
         attachments = attachments.filterNot { it.id == block.imageId }
         if (attachment != null) viewModel.deleteAttachmentFile(noteId, attachment)
         edit(remaining, force = true)
+        persistNow()
     }
 
     fun addFromUri(uri: Uri) {
@@ -366,7 +388,7 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
             return@LaunchedEffect
         }
         delay(SAVE_DELAY_MS)
-        viewModel.persist(currentNote().copy(updatedAt = System.currentTimeMillis()))
+        persistNow()
     }
 
     LaunchedEffect(pendingFocus) {
@@ -380,14 +402,13 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
         onDispose {
             val latest = viewModel.note(noteId)
             if (latest != null && !latest.trashed) {
-                viewModel.persist(currentNote().copy(updatedAt = System.currentTimeMillis()))
+                viewModel.persist(currentNote())
             }
         }
     }
 
     val activeBlock = blocks.firstOrNull { it.id == activeBlockId && it.imageId == null }
-    val activeSelection = activeBlockId?.let { selectionOf(it) }
-    val selectedRange = activeSelection
+    val selectedRange = activeBlockId?.let { selectionOf(it) }
     val boldActive = activeBlock != null && selectedRange != null &&
         isActive(activeBlock.spans, selectedRange.min, selectedRange.max, StyleKind.BOLD)
     val italicActive = activeBlock != null && selectedRange != null &&
@@ -403,7 +424,7 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
             TopAppBar(
                 title = { Text(notebookName.ifEmpty { "笔记" }) },
                 navigationIcon = {
-                    IconButton(onClick = { viewModel.goBack() }) {
+                    IconButton(onClick = { persistNow(); viewModel.goBack() }) {
                         Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
@@ -466,36 +487,7 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
                     FormatChip("U", active = underlineActive, weight = FontWeight.Medium, underline = true) {
                         toggleFormat(StyleKind.UNDERLINE)
                     }
-                    Box {
-                        ToolIcon(R.drawable.ic_highlight, "荧光标记") { highlightOpen = true }
-                        DropdownMenu(expanded = highlightOpen, onDismissRequest = { highlightOpen = false }) {
-                            (1..4).forEach { index ->
-                                DropdownMenuItem(
-                                    text = { Text(colorLabel(index)) },
-                                    leadingIcon = {
-                                        Box(
-                                            Modifier
-                                                .size(18.dp)
-                                                .clip(CircleShape)
-                                                .background(highlightColor(index)),
-                                        )
-                                    },
-                                    onClick = {
-                                        highlightOpen = false
-                                        applyHighlight(index)
-                                    },
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text("清除标记") },
-                                onClick = {
-                                    highlightOpen = false
-                                    applyHighlight(0)
-                                },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(6.dp))
                     ToolIcon(R.drawable.ic_bullet, "分点") { toggleList(false) }
                     ToolIcon(R.drawable.ic_number, "编号") { toggleList(true) }
                     Spacer(Modifier.weight(1f))
@@ -530,7 +522,7 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
                 .fillMaxSize()
                 .background(noteBackground(palette, dark))
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 24.dp),
+                .padding(bottom = 32.dp),
         ) {
             BasicTextField(
                 value = title,
@@ -560,16 +552,8 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
                         )
                     }
                 } else {
-                    val selection = selections[block.id]
-                        ?.let { TextRange(it.min.coerceIn(0, block.text.length), it.max.coerceIn(0, block.text.length)) }
-                        ?: TextRange(block.text.length)
-                    val value = TextFieldValue(
-                        annotatedString = toAnnotated(block.text, block.spans),
-                        selection = selection,
-                        composition = compositions[block.id],
-                    )
                     BasicTextField(
-                        value = value,
+                        value = safeValue(block, selections[block.id], compositions[block.id]),
                         onValueChange = { updated -> onBlockTextChange(block, updated) },
                         textStyle = bodyStyle(fontScale).copy(color = MaterialTheme.colorScheme.onSurface),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -664,13 +648,6 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
     }
 }
 
-private fun colorLabel(index: Int): String = when (index) {
-    1 -> "黄色"
-    2 -> "绿色"
-    3 -> "蓝色"
-    else -> "粉色"
-}
-
 private fun newTextBlock() = NoteBlock(id = UUID.randomUUID().toString())
 
 @Composable
@@ -691,6 +668,7 @@ private fun ImageBlock(
                 contentScale = ContentScale.FillWidth,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .aspectRatio(image.width.toFloat() / image.height.toFloat())
                     .clip(RoundedCornerShape(16.dp))
                     .clickable(onClick = onOpen),
             )
@@ -698,7 +676,7 @@ private fun ImageBlock(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(140.dp)
+                    .aspectRatio(4f / 3f)
                     .clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             )
@@ -719,8 +697,9 @@ private fun ImageBlock(
 private fun decodeImage(file: File): Bitmap? = runCatching {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.absolutePath, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
     var sample = 1
-    while (bounds.outWidth / sample > 1600) sample *= 2
+    while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) sample *= 2
     BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
 }.getOrNull()
 

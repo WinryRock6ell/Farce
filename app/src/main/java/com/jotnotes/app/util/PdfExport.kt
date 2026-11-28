@@ -14,7 +14,6 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
-import android.text.style.BackgroundColorSpan
 import android.text.style.StyleSpan
 import android.text.style.UnderlineSpan
 import androidx.core.content.FileProvider
@@ -143,14 +142,6 @@ object PdfExport {
             }
             if (span.underline) {
                 spannable.setSpan(UnderlineSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-            if (span.highlight > 0) {
-                spannable.setSpan(
-                    BackgroundColorSpan(highlightArgb(span.highlight)),
-                    start,
-                    end,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-                )
             }
         }
         return spannable

@@ -1,6 +1,5 @@
 package com.jotnotes.app.util
 
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -10,16 +9,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import com.jotnotes.app.data.TextSpan
 
 enum class StyleKind { BOLD, ITALIC, UNDERLINE }
-
-/** Translucent marker colors, readable on both light and dark note backgrounds. */
-private val HIGHLIGHT_ARGB = listOf(0x66FFE066, 0x66A5E887, 0x6682C8F2, 0x66F5A9C0)
-
-fun highlightColor(index: Int): Color =
-    if (index in 1..HIGHLIGHT_ARGB.size) Color(HIGHLIGHT_ARGB[index - 1]) else Color.Transparent
-
-/** Same palette as a raw ARGB int, for the PDF renderer. */
-fun highlightArgb(index: Int): Int =
-    if (index in 1..HIGHLIGHT_ARGB.size) HIGHLIGHT_ARGB[index - 1] else 0
 
 private fun TextSpan.has(kind: StyleKind): Boolean = when (kind) {
     StyleKind.BOLD -> bold
@@ -45,7 +34,6 @@ fun toAnnotated(text: String, spans: List<TextSpan>): AnnotatedString = buildAnn
                 fontWeight = if (span.bold) FontWeight.Bold else null,
                 fontStyle = if (span.italic) FontStyle.Italic else null,
                 textDecoration = if (span.underline) TextDecoration.Underline else null,
-                background = if (span.highlight > 0) highlightColor(span.highlight) else Color.Transparent,
             ),
             start,
             end,
@@ -67,34 +55,11 @@ fun isActive(spans: List<TextSpan>, start: Int, end: Int, kind: StyleKind): Bool
     return false
 }
 
-/** True when every character in `[start, end)` already uses [index] as its highlight. */
-fun isHighlighted(spans: List<TextSpan>, start: Int, end: Int, index: Int): Boolean {
-    if (start >= end || index <= 0) return false
-    var position = start
-    for (span in spans.sortedBy { it.start }) {
-        if (span.end <= position) continue
-        if (span.start > position) return false
-        if (span.highlight != index) return false
-        position = span.end
-        if (position >= end) return true
-    }
-    return false
-}
-
 /** Turns [kind] on or off for the whole selection. */
 fun toggleStyle(spans: List<TextSpan>, start: Int, end: Int, kind: StyleKind): List<TextSpan> {
     if (start >= end) return spans
     val turnOn = !isActive(spans, start, end, kind)
     return applyRange(spans, start, end) { it.with(kind, turnOn) }
-}
-
-/** Paints [index] over the selection, or clears it when the selection already uses it. */
-fun toggleHighlight(spans: List<TextSpan>, start: Int, end: Int, index: Int): List<TextSpan> {
-    if (start >= end || index <= 0) return spans
-    val clear = isHighlighted(spans, start, end, index)
-    return applyRange(spans, start, end) {
-        it.copy(highlight = if (clear) 0 else index)
-    }
 }
 
 /**
