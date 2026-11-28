@@ -110,6 +110,16 @@ app/src/main/java/com/jotnotes/app/
 
 因为是「一篇笔记一个文件」，即使某个文件损坏也只影响那一条；所有内容都可以直接复制出来用任何编辑器打开。
 
+## 发版
+
+1. 改完代码推到 `main`，[build.yml](.github/workflows/build.yml) 会跑一次构建做验证。
+2. 发版任选其一：
+   - **手机友好**：Actions → **Release** → Run workflow → 输入版本号（如 `1.2`）
+   - 或者本地打标签：`git tag v1.2 && git push origin v1.2`
+3. 几分钟后到 [Releases](../../releases) 下载 `jot-x.y-debug.apk`。
+
+`versionName` 会随版本号注入（`-PappVersionName=`），不需要手改 `app/build.gradle.kts`。
+
 ## 已知取舍
 
 - 没有云同步、没有协作、没有 AI：先把「写 → 找 → 不丢」做扎实
