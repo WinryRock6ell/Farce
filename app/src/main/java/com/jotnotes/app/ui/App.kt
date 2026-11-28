@@ -8,17 +8,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import com.jotnotes.app.ui.editor.EditorScreen
-import com.jotnotes.app.ui.history.HistoryScreen
-import com.jotnotes.app.ui.list.NotesScreen
+import com.jotnotes.app.ui.home.HomeScreen
+import com.jotnotes.app.ui.notebook.NotebookScreen
 import com.jotnotes.app.ui.search.SearchScreen
 import com.jotnotes.app.ui.settings.SettingsScreen
 import com.jotnotes.app.ui.theme.JotTheme
 import com.jotnotes.app.ui.theme.ThemeMode
-import com.jotnotes.app.ui.todos.TodosScreen
 import com.jotnotes.app.ui.trash.TrashScreen
 
 @Composable
-fun JotApp(viewModel: AppViewModel) {
+fun FarceApp(viewModel: AppViewModel) {
     val settings = viewModel.settings
     val mode = ThemeMode.fromInt(settings.themeMode)
 
@@ -38,18 +37,17 @@ fun JotApp(viewModel: AppViewModel) {
             }
         }
 
-        BackHandler(enabled = viewModel.screen != Screen.Notes) {
+        BackHandler(enabled = viewModel.screen != Screen.Home) {
             viewModel.goBack()
         }
 
         when (val screen = viewModel.screen) {
-            Screen.Notes -> NotesScreen(viewModel, snackbar)
-            Screen.Search -> SearchScreen(viewModel, snackbar)
-            Screen.Todos -> TodosScreen(viewModel, snackbar)
-            Screen.Settings -> SettingsScreen(viewModel, snackbar)
-            Screen.Trash -> TrashScreen(viewModel, snackbar)
+            Screen.Home -> HomeScreen(viewModel, snackbar)
+            is Screen.Notebook -> NotebookScreen(viewModel, screen.id, snackbar)
             is Screen.Editor -> EditorScreen(viewModel, screen.noteId, snackbar)
-            is Screen.History -> HistoryScreen(viewModel, screen.noteId, snackbar)
+            Screen.Search -> SearchScreen(viewModel, snackbar)
+            Screen.Trash -> TrashScreen(viewModel, snackbar)
+            Screen.Settings -> SettingsScreen(viewModel, snackbar)
         }
     }
 }

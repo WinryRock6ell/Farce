@@ -3,7 +3,6 @@ package com.jotnotes.app.ui.search
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,19 +32,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.jotnotes.app.data.Note
 import com.jotnotes.app.ui.AppViewModel
 import com.jotnotes.app.ui.components.EmptyState
-import com.jotnotes.app.ui.components.SectionHeader
 import com.jotnotes.app.util.formatRelative
-import com.jotnotes.app.util.highlightMatches
+import com.jotnotes.app.util.plainPreview
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -53,35 +47,27 @@ import kotlinx.coroutines.delay
 fun SearchScreen(viewModel: AppViewModel, snackbar: SnackbarHostState) {
     val notes by viewModel.notes.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
-    var debouncedQuery by remember { mutableStateOf("") }
-    val focusRequester = remember { FocusRequester() }
+    var debounced by remember { mutableStateOf("") }
 
-    LaunchedEffect(Unit) {
-        delay(200)
-        runCatching { focusRequester.requestFocus() }
-    }
-
-    // Filtering plus highlight spans run on the main thread; keep them off the
-    // keystroke path when the list is large.
     LaunchedEffect(query) {
         delay(150)
-        debouncedQuery = query
+        debounced = query
     }
 
-    val active = remember(notes) { notes.filterNot { it.trashed } }
-    val trimmed = debouncedQuery.trim()
-    val results = remember(active, trimmed) {
+    val trimmed = debounced.trim()
+    val results = remember(notes, trimmed) {
         if (trimmed.isEmpty()) {
             emptyList()
         } else {
-            active.filter { note ->
+            notes.filterNot { it.trashed }.filter { note ->
                 note.title.contains(trimmed, ignoreCase = true) ||
-                    note.content.contains(trimmed, ignoreCase = true) ||
-                    note.tags.any { tag -> tag.contains(trimmed, ignoreCase = true) }
+                    note.text.contains(trimmed, ignoreCase = true)
             }
         }
     }
-    val recent = remember(active) { active.take(8) }
+    val recent = remember(notes) {
+        notes.filterNot { it.trashed }.sortedByDescending { it.updatedAt }.take(8)
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -96,7 +82,7 @@ fun SearchScreen(viewModel: AppViewModel, snackbar: SnackbarHostState) {
                     TextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text("搜索标题、正文、标签") },
+                        placeholder = { Text("搜索标题和正文") },
                         singleLine = true,
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = Color.Transparent,
@@ -104,108 +90,57 @@ fun SearchScreen(viewModel: AppViewModel, snackbar: SnackbarHostState) {
                             focusedIndicatorColor = Color.Transparent,
                             unfocusedIndicatorColor = Color.Transparent,
                         ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focusRequester),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 },
             )
         },
     ) { padding ->
-        when {
-            trimmed.isEmpty() && recent.isEmpty() -> EmptyState(
-                title = "还没有笔记",
-                subtitle = "回到列表新建一条吧",
+        val list = if (trimmed.isEmpty()) recent else results
+        if (list.isEmpty()) {
+            EmptyState(
+                title = if (trimmed.isEmpty()) "还没有笔记" else "没有找到结果",
+                subtitle = if (trimmed.isEmpty()) "回到首页写第一条" else "换个短一点的关键词",
                 modifier = Modifier.padding(padding),
             )
-
-            trimmed.isEmpty() -> LazyColumn(
-                modifier = Modifier
-                    .padding(padding)
-                    .fillMaxSize(),
+        } else {
+            LazyColumn(
+                modifier = Modifier.padding(padding).fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
             ) {
-                item { SectionHeader("最近编辑") }
-                items(recent, key = { it.id }) { note ->
-                    ResultRow(note, query = "", onClick = { viewModel.openNote(note.id) })
+                items(list, key = { it.id }) { note ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { viewModel.openEditor(note.id) }
+                            .padding(vertical = 12.dp),
+                    ) {
+                        Text(
+                            text = note.displayTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val preview = plainPreview(note.text, 90)
+                        if (preview.isNotEmpty()) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = preview,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = formatRelative(note.updatedAt),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                 }
-            }
-
-            results.isEmpty() -> EmptyState(
-                title = "没有找到结果",
-                subtitle = "换一个更短的关键词试试",
-                modifier = Modifier.padding(padding),
-            )
-
-            else -> LazyColumn(
-                modifier = Modifier
-                    .padding(padding)
-                    .fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-            ) {
-                item {
-                    Text(
-                        text = "${results.size} 条结果",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    )
-                }
-                items(results, key = { it.id }) { note ->
-                    ResultRow(note, query = trimmed, onClick = { viewModel.openNote(note.id) })
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ResultRow(note: Note, query: String, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val highlight = SpanStyle(
-        background = colors.primaryContainer,
-        color = colors.onPrimaryContainer,
-    )
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
-    ) {
-        Text(
-            text = highlightMatches(note.displayTitle, query, highlight),
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        val snippet = note.snippet
-        if (snippet.isNotEmpty()) {
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = highlightMatches(snippet, query, highlight),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.height(4.dp))
-        Row {
-            Text(
-                text = formatRelative(note.updatedAt),
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.onSurfaceVariant,
-            )
-            if (note.pinned) {
-                Text(
-                    text = " · 置顶",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.primary,
-                )
             }
         }
     }

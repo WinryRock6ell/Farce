@@ -193,3 +193,11 @@ fun JotTheme(
         content = content,
     )
 }
+
+/** Resolves the effective dark state for a [ThemeMode]; note tints need it too. */
+@Composable
+fun isDarkTheme(mode: ThemeMode): Boolean = when (mode) {
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+}

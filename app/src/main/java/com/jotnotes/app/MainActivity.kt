@@ -7,7 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import com.jotnotes.app.ui.AppViewModel
-import com.jotnotes.app.ui.JotApp
+import com.jotnotes.app.ui.FarceApp
 
 class MainActivity : ComponentActivity() {
 
@@ -17,7 +17,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            JotApp(viewModel)
+            FarceApp(viewModel)
         }
         handleShareIntent(intent)
     }

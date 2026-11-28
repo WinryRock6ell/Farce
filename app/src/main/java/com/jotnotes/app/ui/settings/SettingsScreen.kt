@@ -33,13 +33,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jotnotes.app.data.SettingsStore
 import com.jotnotes.app.ui.AppViewModel
-import com.jotnotes.app.ui.components.SettingsRow
-import com.jotnotes.app.util.Export
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,20 +44,9 @@ fun SettingsScreen(viewModel: AppViewModel, snackbar: SnackbarHostState) {
     val settings = viewModel.settings
     val notes by viewModel.notes.collectAsStateWithLifecycle()
     val trashCount = notes.count { it.trashed }
-    val context = LocalContext.current
 
-    var showTheme by remember { mutableStateOf(false) }
-    var showAbout by remember { mutableStateOf(false) }
-    var exporting by remember { mutableStateOf(false) }
-
-    fun exportAll() {
-        if (exporting) return
-        exporting = true
-        viewModel.createBackup { file ->
-            exporting = false
-            Export.shareFile(context, file, "application/zip")
-        }
-    }
+    var themeOpen by remember { mutableStateOf(false) }
+    var aboutOpen by remember { mutableStateOf(false) }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -81,18 +67,18 @@ fun SettingsScreen(viewModel: AppViewModel, snackbar: SnackbarHostState) {
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState()),
         ) {
-            SettingsRow(
+            SettingRow(
                 title = "外观",
                 subtitle = when (settings.themeMode) {
                     SettingsStore.THEME_LIGHT -> "浅色"
                     SettingsStore.THEME_DARK -> "深色"
                     else -> "跟随系统"
                 },
-                onClick = { showTheme = true },
+                onClick = { themeOpen = true },
             )
-            SettingsRow(
+            SettingRow(
                 title = "动态取色",
-                subtitle = "使用系统壁纸配色（Android 12 及以上）",
+                subtitle = "Android 12 及以上跟随壁纸",
                 trailing = {
                     Switch(
                         checked = settings.dynamicColor,
@@ -103,39 +89,27 @@ fun SettingsScreen(viewModel: AppViewModel, snackbar: SnackbarHostState) {
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-            SettingsRow(
+            SettingRow(
                 title = "回收站",
-                subtitle = if (trashCount > 0) "$trashCount 条笔记，30 天后自动清理" else "空",
+                subtitle = if (trashCount > 0) "$trashCount 条，30 天后自动清理" else "空",
                 onClick = { viewModel.openTrash() },
             )
-            SettingsRow(
-                title = "导出全部笔记",
-                subtitle = if (exporting) "正在打包…" else "导出为 ZIP（含 Markdown 与图片）",
-                onClick = { exportAll() },
-            )
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-            SettingsRow(
-                title = "数据保存在本机",
-                subtitle = "不联网、不上传，可随时导出带走",
-            )
-            SettingsRow(
+            SettingRow(
                 title = "关于",
-                subtitle = "版本 1.0",
-                onClick = { showAbout = true },
+                subtitle = "Farce 2.0",
+                onClick = { aboutOpen = true },
             )
         }
     }
 
-    if (showTheme) {
+    if (themeOpen) {
         val options = listOf(
             SettingsStore.THEME_SYSTEM to "跟随系统",
             SettingsStore.THEME_LIGHT to "浅色",
             SettingsStore.THEME_DARK to "深色",
         )
         AlertDialog(
-            onDismissRequest = { showTheme = false },
+            onDismissRequest = { themeOpen = false },
             title = { Text("外观") },
             text = {
                 Column {
@@ -145,7 +119,7 @@ fun SettingsScreen(viewModel: AppViewModel, snackbar: SnackbarHostState) {
                                 .fillMaxWidth()
                                 .clickable {
                                     settings.updateThemeMode(value)
-                                    showTheme = false
+                                    themeOpen = false
                                 }
                                 .padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -154,40 +128,63 @@ fun SettingsScreen(viewModel: AppViewModel, snackbar: SnackbarHostState) {
                                 selected = settings.themeMode == value,
                                 onClick = {
                                     settings.updateThemeMode(value)
-                                    showTheme = false
+                                    themeOpen = false
                                 },
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text(text = label, style = MaterialTheme.typography.bodyLarge)
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
                         }
                     }
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { showTheme = false }) { Text("关闭") }
-            },
+            confirmButton = { TextButton(onClick = { themeOpen = false }) { Text("关闭") } },
         )
     }
 
-    if (showAbout) {
+    if (aboutOpen) {
         AlertDialog(
-            onDismissRequest = { showAbout = false },
-            title = { Text("简记") },
+            onDismissRequest = { aboutOpen = false },
+            title = { Text("Farce") },
             text = {
                 Text(
-                    text = "一个很轻的本地笔记应用。\n\n" +
-                        "· 自动保存，无需手动存盘\n" +
-                        "· Markdown 编辑与预览\n" +
-                        "· 全文搜索、标签、置顶与收藏\n" +
-                        "· 回收站与历史版本，误删可恢复\n" +
-                        "· 单篇 / 全部导出，数据随时带走\n\n" +
-                        "不申请网络权限，笔记只存在这台设备上。",
+                    text = "本地笔记，像 OneNote 一样排版，但不联网。\n\n" +
+                        "· 笔记本 + 宫格笔记\n" +
+                        "· 选中即可加粗 / 斜体 / 下划线\n" +
+                        "· 附件与 PDF 导出\n" +
+                        "· 数据保存在本机，可随时带走\n\n" +
+                        "不申请网络权限。",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
-            confirmButton = {
-                TextButton(onClick = { showAbout = false }) { Text("关闭") }
-            },
+            confirmButton = { TextButton(onClick = { aboutOpen = false }) { Text("关闭") } },
         )
+    }
+}
+
+@Composable
+private fun SettingRow(
+    title: String,
+    subtitle: String? = null,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        trailing?.invoke()
     }
 }

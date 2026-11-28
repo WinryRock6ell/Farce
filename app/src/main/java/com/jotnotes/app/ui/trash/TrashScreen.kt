@@ -42,16 +42,17 @@ import com.jotnotes.app.data.Note
 import com.jotnotes.app.ui.AppViewModel
 import com.jotnotes.app.ui.components.ConfirmDialog
 import com.jotnotes.app.ui.components.EmptyState
-import com.jotnotes.app.util.daysLeftInTrash
 import com.jotnotes.app.util.formatRelative
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrashScreen(viewModel: AppViewModel, snackbar: SnackbarHostState) {
     val notes by viewModel.notes.collectAsStateWithLifecycle()
-    val trashed = remember(notes) { notes.filter { it.trashed }.sortedByDescending { it.trashedAt } }
+    val trashed = remember(notes) {
+        notes.filter { it.trashed }.sortedByDescending { it.trashedAt }
+    }
 
-    var showEmptyConfirm by remember { mutableStateOf(false) }
+    var confirmingEmpty by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<Note?>(null) }
 
     Scaffold(
@@ -66,7 +67,7 @@ fun TrashScreen(viewModel: AppViewModel, snackbar: SnackbarHostState) {
                 },
                 actions = {
                     if (trashed.isNotEmpty()) {
-                        TextButton(onClick = { showEmptyConfirm = true }) { Text("清空") }
+                        TextButton(onClick = { confirmingEmpty = true }) { Text("清空") }
                     }
                 },
             )
@@ -84,14 +85,6 @@ fun TrashScreen(viewModel: AppViewModel, snackbar: SnackbarHostState) {
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                item {
-                    Text(
-                        text = "超过 30 天会自动清理",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
-                    )
-                }
                 items(trashed, key = { it.id }) { note ->
                     Card(
                         shape = RoundedCornerShape(18.dp),
@@ -101,7 +94,7 @@ fun TrashScreen(viewModel: AppViewModel, snackbar: SnackbarHostState) {
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
-                            modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+                            modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
@@ -111,14 +104,14 @@ fun TrashScreen(viewModel: AppViewModel, snackbar: SnackbarHostState) {
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                Spacer(Modifier.height(3.dp))
+                                Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = "删除于 ${formatRelative(note.trashedAt)} · 还剩 ${daysLeftInTrash(note.trashedAt)} 天",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    text = "删除于 ${formatRelative(note.trashedAt)}",
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            IconButton(onClick = { viewModel.restore(listOf(note.id)) }) {
+                            IconButton(onClick = { viewModel.restore(note.id) }) {
                                 Icon(Icons.Filled.Refresh, contentDescription = "恢复")
                             }
                             IconButton(onClick = { pendingDelete = note }) {
@@ -131,30 +124,30 @@ fun TrashScreen(viewModel: AppViewModel, snackbar: SnackbarHostState) {
         }
     }
 
-    if (showEmptyConfirm) {
+    if (confirmingEmpty) {
         ConfirmDialog(
             title = "清空回收站？",
-            text = "其中 ${trashed.size} 条笔记将被永久删除，无法恢复。",
+            text = "其中 ${trashed.size} 条笔记会被永久删除。",
             confirmText = "清空",
             destructive = true,
             onConfirm = {
-                showEmptyConfirm = false
+                confirmingEmpty = false
                 viewModel.emptyTrash()
             },
-            onDismiss = { showEmptyConfirm = false },
+            onDismiss = { confirmingEmpty = false },
         )
     }
 
-    val toDelete = pendingDelete
-    if (toDelete != null) {
+    val target = pendingDelete
+    if (target != null) {
         ConfirmDialog(
             title = "彻底删除？",
-            text = "「${toDelete.displayTitle}」将被永久删除，无法恢复。",
+            text = "「${target.displayTitle}」将无法恢复。",
             confirmText = "删除",
             destructive = true,
             onConfirm = {
                 pendingDelete = null
-                viewModel.deleteForever(toDelete.id)
+                viewModel.deleteForever(target.id)
             },
             onDismiss = { pendingDelete = null },
         )
