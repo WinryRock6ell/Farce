@@ -8,6 +8,7 @@ import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.text.Layout
 import android.text.SpannableString
+import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.style.StyleSpan
@@ -96,7 +97,7 @@ object PdfExport {
                     StyleSpan(style),
                     start,
                     end,
-                    SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
                 )
             }
             if (span.underline) {
@@ -104,7 +105,7 @@ object PdfExport {
                     UnderlineSpan(),
                     start,
                     end,
-                    SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
                 )
             }
         }
