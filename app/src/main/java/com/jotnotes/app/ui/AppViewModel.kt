@@ -8,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jotnotes.app.data.Attachment
 import com.jotnotes.app.data.Note
+import com.jotnotes.app.data.NoteBlock
 import com.jotnotes.app.data.Notebook
 import com.jotnotes.app.data.SettingsStore
 import com.jotnotes.app.data.Store
@@ -112,6 +113,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val note = Note(
             id = UUID.randomUUID().toString(),
             notebookId = target.id,
+            blocks = listOf(NoteBlock(id = UUID.randomUUID().toString())),
             createdAt = now,
             updatedAt = now,
         )
@@ -215,10 +217,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exportPdf(note: Note, notebookName: String, onReady: (File) -> Unit) {
         viewModelScope.launch {
-            runCatching { PdfExport.export(getApplication(), note, notebookName) }
+            runCatching {
+                PdfExport.export(getApplication(), note, notebookName) { attachment ->
+                    store.attachmentFile(note.id, attachment)
+                }
+            }
                 .onSuccess(onReady)
                 .onFailure { notify("导出 PDF 失败") }
         }
+    }
+
+    fun deleteAttachmentFile(noteId: String, attachment: Attachment) {
+        store.deleteAttachmentFile(noteId, attachment)
     }
 
     // --- misc ---------------------------------------------------------------
@@ -231,7 +241,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val note = Note(
             id = UUID.randomUUID().toString(),
             notebookId = notebook.id,
-            text = body,
+            blocks = listOf(NoteBlock(id = UUID.randomUUID().toString(), text = body)),
             createdAt = now,
             updatedAt = now,
         )

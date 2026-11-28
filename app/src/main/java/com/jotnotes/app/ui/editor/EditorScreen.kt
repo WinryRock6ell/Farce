@@ -1,5 +1,7 @@
 package com.jotnotes.app.ui.editor
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.OpenableColumns
@@ -7,9 +9,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,22 +20,25 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,19 +51,27 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
@@ -67,13 +80,13 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jotnotes.app.R
+import com.jotnotes.app.data.Attachment
 import com.jotnotes.app.data.Note
-import com.jotnotes.app.data.TextSpan
+import com.jotnotes.app.data.NoteBlock
 import com.jotnotes.app.ui.AppViewModel
 import com.jotnotes.app.ui.components.ConfirmDialog
 import com.jotnotes.app.ui.components.PaletteDialog
@@ -82,32 +95,45 @@ import com.jotnotes.app.ui.theme.isDarkTheme
 import com.jotnotes.app.ui.theme.noteBackground
 import com.jotnotes.app.util.Files
 import com.jotnotes.app.util.StyleKind
+import com.jotnotes.app.util.highlightColor
 import com.jotnotes.app.util.isActive
+import com.jotnotes.app.util.isBlankListItem
+import com.jotnotes.app.util.nextListMarker
 import com.jotnotes.app.util.remapSpans
+import com.jotnotes.app.util.splitSpans
+import com.jotnotes.app.util.toggleHighlight
 import com.jotnotes.app.util.toggleLineMarkers
 import com.jotnotes.app.util.toggleStyle
 import com.jotnotes.app.util.toAnnotated
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
 
-private data class Snapshot(val value: TextFieldValue, val spans: List<TextSpan>)
-
-private const val UNDO_GROUP_MS = 800L
-private const val UNDO_LIMIT = 60
+private const val UNDO_GROUP_MS = 700L
+private const val UNDO_LIMIT = 80
 private const val SAVE_DELAY_MS = 500L
 
-/** Closer to a phone note app: larger body text with generous line spacing. */
-private val NoteTitleStyle = TextStyle(
+private val TitleStyle = TextStyle(
     fontSize = 22.sp,
     lineHeight = 32.sp,
     fontWeight = FontWeight.SemiBold,
     letterSpacing = 0.2.sp,
 )
 
-private val NoteBodyStyle = TextStyle(
-    fontSize = 17.sp,
-    lineHeight = 30.sp,
-    letterSpacing = 0.3.sp,
-)
+private fun bodyStyle(fontScale: Int): TextStyle {
+    val size = when (fontScale) {
+        0 -> 15.sp
+        2 -> 20.sp
+        else -> 17.sp
+    }
+    return TextStyle(
+        fontSize = size,
+        lineHeight = (size.value * 1.75f).sp,
+        letterSpacing = 0.3.sp,
+    )
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -126,91 +152,174 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
     val notebookName = viewModel.notebook(loaded.notebookId)?.name.orEmpty()
 
     var title by remember(noteId) { mutableStateOf(loaded.title) }
-    var spans by remember(noteId) { mutableStateOf(loaded.spans) }
+    var blocks by remember(noteId) { mutableStateOf(loaded.blocks.ifEmpty { listOf(newTextBlock()) }) }
     var attachments by remember(noteId) { mutableStateOf(loaded.attachments) }
     var palette by remember(noteId) { mutableStateOf(loaded.palette) }
-    var value by remember(noteId) {
-        mutableStateOf(TextFieldValue(toAnnotated(loaded.text, loaded.spans), TextRange(loaded.text.length)))
-    }
+    var fontScale by remember(noteId) { mutableStateOf(loaded.fontScale) }
+    var activeBlockId by remember(noteId) { mutableStateOf<String?>(null) }
+    var pendingFocus by remember(noteId) { mutableStateOf<String?>(null) }
 
-    val undoStack = remember(noteId) { ArrayDeque<Snapshot>() }
-    val redoStack = remember(noteId) { ArrayDeque<Snapshot>() }
+    val selections = remember(noteId) { mutableStateMapOf<String, TextRange>() }
+    val compositions = remember(noteId) { mutableStateMapOf<String, TextRange?>() }
+    val focusRequesters = remember(noteId) { mutableMapOf<String, FocusRequester>() }
+
+    val undoStack = remember(noteId) { ArrayDeque<List<NoteBlock>>() }
+    val redoStack = remember(noteId) { ArrayDeque<List<NoteBlock>>() }
     var undoCount by remember(noteId) { mutableStateOf(0) }
     var redoCount by remember(noteId) { mutableStateOf(0) }
-    var lastEdit by remember(noteId) { mutableStateOf(0L) }
+    var lastSnapshotAt by remember(noteId) { mutableStateOf(0L) }
 
     var menuOpen by remember { mutableStateOf(false) }
     var paletteOpen by remember { mutableStateOf(false) }
+    var fontOpen by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
     var attachOpen by remember { mutableStateOf(false) }
+    var highlightOpen by remember { mutableStateOf(false) }
+    var pendingRemove by remember { mutableStateOf<NoteBlock?>(null) }
 
     fun currentNote(): Note = loaded.copy(
         title = title,
-        text = value.text,
-        spans = spans,
+        blocks = blocks,
         attachments = attachments,
         palette = palette,
+        fontScale = fontScale,
     )
 
-    fun commit(newValue: TextFieldValue, newSpans: List<TextSpan>, force: Boolean) {
+    /**
+     * Snapshots are compared against the last snapshot time, not the last keystroke,
+     * otherwise one long typing burst would collapse into a single undo step.
+     */
+    fun edit(newBlocks: List<NoteBlock>, force: Boolean) {
         val now = SystemClock.uptimeMillis()
-        if (force || now - lastEdit > UNDO_GROUP_MS) {
-            undoStack.addLast(Snapshot(value, spans))
+        if (force || now - lastSnapshotAt > UNDO_GROUP_MS) {
+            undoStack.addLast(blocks)
             while (undoStack.size > UNDO_LIMIT) undoStack.removeFirst()
-            redoStack.clear()
             undoCount = undoStack.size
-            redoCount = 0
-            lastEdit = now
-        } else {
-            lastEdit = now
+            lastSnapshotAt = now
         }
-        value = newValue
-        spans = newSpans
+        if (redoStack.isNotEmpty()) {
+            redoStack.clear()
+            redoCount = 0
+        }
+        blocks = newBlocks
     }
 
     fun undo() {
-        val snapshot = undoStack.removeLastOrNull() ?: return
-        redoStack.addLast(Snapshot(value, spans))
-        value = snapshot.value
-        spans = snapshot.spans
+        val previous = undoStack.removeLastOrNull() ?: return
+        redoStack.addLast(blocks)
+        blocks = previous
         undoCount = undoStack.size
         redoCount = redoStack.size
-        lastEdit = 0L
+        lastSnapshotAt = 0L
+        activeBlockId = previous.lastOrNull { it.imageId == null }?.id
     }
 
     fun redo() {
-        val snapshot = redoStack.removeLastOrNull() ?: return
-        undoStack.addLast(Snapshot(value, spans))
-        value = snapshot.value
-        spans = snapshot.spans
+        val next = redoStack.removeLastOrNull() ?: return
+        undoStack.addLast(blocks)
+        blocks = next
         undoCount = undoStack.size
         redoCount = redoStack.size
-        lastEdit = 0L
+        lastSnapshotAt = 0L
+        activeBlockId = next.lastOrNull { it.imageId == null }?.id
     }
 
+    fun updateBlock(id: String, transform: (NoteBlock) -> NoteBlock, force: Boolean) {
+        edit(blocks.map { if (it.id == id) transform(it) else it }, force)
+    }
+
+    fun onBlockTextChange(block: NoteBlock, newValue: TextFieldValue) {
+        val oldText = block.text
+        var text = newValue.text
+        var selection = newValue.selection
+        val composition = newValue.composition
+
+        // Enter inside a list continues it with the next marker.
+        if (text.length == oldText.length + 1 && selection.collapsed) {
+            val cursor = selection.start
+            if (cursor in 1..text.length && text[cursor - 1] == '\n') {
+                val lineStart = text.lastIndexOf('\n', cursor - 2) + 1
+                val line = text.substring(lineStart, cursor - 1)
+                if (isBlankListItem(line)) {
+                    val firstContent = lineStart + line.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
+                    text = text.removeRange(firstContent, cursor - 1)
+                    selection = TextRange(firstContent)
+                } else {
+                    val marker = nextListMarker(line)
+                    if (marker != null) {
+                        text = text.substring(0, cursor) + marker + text.substring(cursor)
+                        selection = TextRange(cursor + marker.length)
+                    }
+                }
+            }
+        }
+
+        val spans = remapSpans(block.spans, oldText, text)
+        updateBlock(block.id, { it.copy(text = text, spans = spans) }, force = false)
+        selections[block.id] = selection
+        compositions[block.id] = composition
+    }
+
+    fun selectionOf(id: String): TextRange? = selections[id]?.takeIf { !it.collapsed }
+
     fun toggleFormat(kind: StyleKind) {
-        val selection = value.selection
-        if (selection.collapsed) return
-        val updated = toggleStyle(spans, selection.min, selection.max, kind)
-        commit(
-            TextFieldValue(toAnnotated(value.text, updated), selection, value.composition),
-            updated,
-            force = true,
-        )
+        val target = activeBlockId ?: return
+        val block = blocks.firstOrNull { it.id == target } ?: return
+        val selection = selectionOf(target) ?: return
+        val updated = toggleStyle(block.spans, selection.min, selection.max, kind)
+        updateBlock(target, { it.copy(spans = updated) }, force = true)
+    }
+
+    fun applyHighlight(index: Int) {
+        val target = activeBlockId ?: return
+        val block = blocks.firstOrNull { it.id == target } ?: return
+        val selection = selectionOf(target) ?: return
+        val updated = toggleHighlight(block.spans, selection.min, selection.max, index)
+        updateBlock(target, { it.copy(spans = updated) }, force = true)
     }
 
     fun toggleList(numbered: Boolean) {
-        val selection = value.selection
-        val result = toggleLineMarkers(value.text, selection.min, selection.max, numbered)
-        val updated = remapSpans(spans, value.text, result.text)
-        commit(
-            TextFieldValue(
-                toAnnotated(result.text, updated),
-                TextRange(result.selectionStart, result.selectionEnd),
-            ),
-            updated,
-            force = true,
-        )
+        val target = activeBlockId ?: return
+        val block = blocks.firstOrNull { it.id == target } ?: return
+        val selection = selections[target] ?: TextRange(block.text.length)
+        val result = toggleLineMarkers(block.text, selection.min, selection.max, numbered)
+        val updated = remapSpans(block.spans, block.text, result.text)
+        updateBlock(target, { it.copy(text = result.text, spans = updated) }, force = true)
+        selections[target] = TextRange(result.selectionStart, result.selectionEnd)
+    }
+
+    fun attach(attachment: Attachment) {
+        val target = blocks.firstOrNull { it.id == activeBlockId } ?: blocks.lastOrNull { it.imageId == null }
+        val marker = NoteBlock(id = UUID.randomUUID().toString(), imageId = attachment.id)
+        val newBlocks = if (target == null) {
+            listOf(NoteBlock(id = UUID.randomUUID().toString()), marker, newTextBlock())
+        } else {
+            val caret = (selections[target.id] ?: TextRange(target.text.length)).min
+                .coerceIn(0, target.text.length)
+            val (leftSpans, rightSpans) = splitSpans(target.spans, caret)
+            buildList {
+                blocks.forEach { block ->
+                    if (block.id != target.id) {
+                        add(block)
+                    } else {
+                        add(block.copy(text = block.text.substring(0, caret), spans = leftSpans))
+                        add(marker)
+                        add(NoteBlock(id = UUID.randomUUID().toString(), text = block.text.substring(caret), spans = rightSpans))
+                    }
+                }
+            }
+        }
+        attachments = attachments + attachment
+        edit(newBlocks, force = true)
+        pendingFocus = newBlocks.lastOrNull { it.imageId == null && it.text.isEmpty() }?.id
+    }
+
+    fun removeImageBlock(block: NoteBlock) {
+        val attachment = attachments.firstOrNull { it.id == block.imageId }
+        val remaining = blocks.filterNot { it.id == block.id }.ifEmpty { listOf(newTextBlock()) }
+        attachments = attachments.filterNot { it.id == block.imageId }
+        if (attachment != null) viewModel.deleteAttachmentFile(noteId, attachment)
+        edit(remaining, force = true)
     }
 
     fun addFromUri(uri: Uri) {
@@ -220,15 +329,13 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) cursor.getString(0) else null
             }
-        }.getOrNull().orEmpty().ifEmpty { "附件-${System.currentTimeMillis()}" }
+        }.getOrNull().orEmpty().ifEmpty { "图片-${System.currentTimeMillis()}" }
         val bytes = runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
         if (bytes == null) {
-            viewModel.notify("读取文件失败")
+            viewModel.notify("读取图片失败")
             return
         }
-        viewModel.addAttachment(noteId, name, mime, bytes) { attachment ->
-            attachments = attachments + attachment
-        }
+        viewModel.addAttachment(noteId, name, mime, bytes) { attachment -> attach(attachment) }
     }
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -244,14 +351,21 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
         }
     }
 
-    LaunchedEffect(title, value.text, spans, palette, attachments) {
-        if (title == loaded.title && value.text == loaded.text && spans == loaded.spans &&
-            palette == loaded.palette && attachments == loaded.attachments
+    LaunchedEffect(title, blocks, attachments, palette, fontScale) {
+        if (title == loaded.title && blocks == loaded.blocks && attachments == loaded.attachments &&
+            palette == loaded.palette && fontScale == loaded.fontScale
         ) {
             return@LaunchedEffect
         }
         delay(SAVE_DELAY_MS)
         viewModel.persist(currentNote().copy(updatedAt = System.currentTimeMillis()))
+    }
+
+    LaunchedEffect(pendingFocus) {
+        val target = pendingFocus ?: return@LaunchedEffect
+        delay(120)
+        runCatching { focusRequesters[target]?.requestFocus() }
+        pendingFocus = null
     }
 
     DisposableEffect(noteId) {
@@ -263,11 +377,15 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
         }
     }
 
-    val selection = value.selection
-    val hasSelection = !selection.collapsed
-    val boldActive = hasSelection && isActive(spans, selection.min, selection.max, StyleKind.BOLD)
-    val italicActive = hasSelection && isActive(spans, selection.min, selection.max, StyleKind.ITALIC)
-    val underlineActive = hasSelection && isActive(spans, selection.min, selection.max, StyleKind.UNDERLINE)
+    val activeBlock = blocks.firstOrNull { it.id == activeBlockId && it.imageId == null }
+    val activeSelection = activeBlockId?.let { selectionOf(it) }
+    val selectedRange = activeSelection
+    val boldActive = activeBlock != null && selectedRange != null &&
+        isActive(activeBlock.spans, selectedRange.min, selectedRange.max, StyleKind.BOLD)
+    val italicActive = activeBlock != null && selectedRange != null &&
+        isActive(activeBlock.spans, selectedRange.min, selectedRange.max, StyleKind.ITALIC)
+    val underlineActive = activeBlock != null && selectedRange != null &&
+        isActive(activeBlock.spans, selectedRange.min, selectedRange.max, StyleKind.UNDERLINE)
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -283,23 +401,22 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
                 },
                 actions = {
                     IconButton(onClick = { undo() }, enabled = undoCount > 0) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_undo),
-                            contentDescription = "上一步",
-                            modifier = Modifier.size(22.dp),
-                        )
+                        Icon(painterResource(R.drawable.ic_undo), "上一步", Modifier.size(22.dp))
                     }
                     IconButton(onClick = { redo() }, enabled = redoCount > 0) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_redo),
-                            contentDescription = "下一步",
-                            modifier = Modifier.size(22.dp),
-                        )
+                        Icon(painterResource(R.drawable.ic_redo), "下一步", Modifier.size(22.dp))
                     }
                     IconButton(onClick = { menuOpen = true }) {
                         Icon(Icons.Filled.MoreVert, contentDescription = "更多")
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("字号") },
+                            onClick = {
+                                menuOpen = false
+                                fontOpen = true
+                            },
+                        )
                         DropdownMenuItem(
                             text = { Text("背景颜色") },
                             onClick = {
@@ -326,21 +443,59 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
             )
         },
         bottomBar = {
-            QuickBar(
-                boldActive = boldActive,
-                italicActive = italicActive,
-                underlineActive = underlineActive,
-                onBold = { toggleFormat(StyleKind.BOLD) },
-                onItalic = { toggleFormat(StyleKind.ITALIC) },
-                onUnderline = { toggleFormat(StyleKind.UNDERLINE) },
-                onBullet = { toggleList(numbered = false) },
-                onNumber = { toggleList(numbered = true) },
-                attach = {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 2.dp) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    FormatChip("B", active = boldActive, weight = FontWeight.Bold) { toggleFormat(StyleKind.BOLD) }
+                    FormatChip("I", active = italicActive, weight = FontWeight.Medium, italic = true) {
+                        toggleFormat(StyleKind.ITALIC)
+                    }
+                    FormatChip("U", active = underlineActive, weight = FontWeight.Medium, underline = true) {
+                        toggleFormat(StyleKind.UNDERLINE)
+                    }
                     Box {
-                        ToolIcon(R.drawable.ic_attach, "附件") { attachOpen = true }
+                        ToolIcon(R.drawable.ic_highlight, "荧光标记") { highlightOpen = true }
+                        DropdownMenu(expanded = highlightOpen, onDismissRequest = { highlightOpen = false }) {
+                            (1..4).forEach { index ->
+                                DropdownMenuItem(
+                                    text = { Text(colorLabel(index)) },
+                                    leadingIcon = {
+                                        Box(
+                                            Modifier
+                                                .size(18.dp)
+                                                .clip(CircleShape)
+                                                .background(highlightColor(index)),
+                                        )
+                                    },
+                                    onClick = {
+                                        highlightOpen = false
+                                        applyHighlight(index)
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("清除标记") },
+                                onClick = {
+                                    highlightOpen = false
+                                    applyHighlight(0)
+                                },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    ToolIcon(R.drawable.ic_bullet, "分点") { toggleList(false) }
+                    ToolIcon(R.drawable.ic_number, "编号") { toggleList(true) }
+                    Spacer(Modifier.weight(1f))
+                    Box {
+                        ToolIcon(R.drawable.ic_attach, "插入图片") { attachOpen = true }
                         DropdownMenu(expanded = attachOpen, onDismissRequest = { attachOpen = false }) {
                             DropdownMenuItem(
-                                text = { Text("图片") },
+                                text = { Text("从相册插入图片") },
                                 onClick = {
                                     attachOpen = false
                                     imagePicker.launch(
@@ -349,7 +504,7 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("文件") },
+                                text = { Text("插入文件") },
                                 onClick = {
                                     attachOpen = false
                                     filePicker.launch(arrayOf("*/*"))
@@ -357,21 +512,23 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
                             )
                         }
                     }
-                },
-            )
+                }
+            }
         },
     ) { padding ->
         Column(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .background(noteBackground(palette, dark)),
+                .background(noteBackground(palette, dark))
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 24.dp),
         ) {
             BasicTextField(
                 value = title,
                 onValueChange = { title = it.replace("\n", "") },
                 singleLine = true,
-                textStyle = NoteTitleStyle.copy(color = MaterialTheme.colorScheme.onSurface),
+                textStyle = TitleStyle.copy(color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -380,92 +537,80 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
 
             HorizontalDivider(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                modifier = Modifier.padding(horizontal = 20.dp),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
             )
 
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-            ) {
-                if (value.text.isEmpty()) {
-                    Text(
-                        text = "开始写…",
-                        style = NoteBodyStyle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                    )
-                }
-                BasicTextField(
-                    value = value,
-                    onValueChange = { updated ->
-                        val newSpans = remapSpans(spans, value.text, updated.text)
-                        commit(
-                            TextFieldValue(
-                                toAnnotated(updated.text, newSpans),
-                                updated.selection,
-                                updated.composition,
-                            ),
-                            newSpans,
-                            force = false,
+            blocks.forEach { block ->
+                if (block.imageId != null) {
+                    val attachment = attachments.firstOrNull { it.id == block.imageId }
+                    if (attachment != null) {
+                        val file = viewModel.attachmentFile(noteId, attachment)
+                        ImageBlock(
+                            file = file,
+                            onOpen = { Files.open(context, file, attachment.mime) },
+                            onRemove = { pendingRemove = block },
                         )
-                    },
-                    textStyle = NoteBodyStyle.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-
-            if (attachments.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    attachments.forEach { attachment ->
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.clickable {
-                                Files.open(
-                                    context,
-                                    viewModel.attachmentFile(noteId, attachment),
-                                    attachment.mime,
-                                )
-                            },
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(start = 12.dp, end = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = attachment.name,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 150.dp),
-                                )
-                                IconButton(
-                                    onClick = {
-                                        viewModel.removeAttachment(currentNote(), attachment)
-                                        attachments = attachments - attachment
-                                    },
-                                    modifier = Modifier.size(30.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Close,
-                                        contentDescription = "移除附件",
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                }
-                            }
-                        }
                     }
+                } else {
+                    val selection = selections[block.id]
+                        ?.let { TextRange(it.min.coerceIn(0, block.text.length), it.max.coerceIn(0, block.text.length)) }
+                        ?: TextRange(block.text.length)
+                    val value = TextFieldValue(
+                        annotatedString = toAnnotated(block.text, block.spans),
+                        selection = selection,
+                        composition = compositions[block.id],
+                    )
+                    BasicTextField(
+                        value = value,
+                        onValueChange = { updated -> onBlockTextChange(block, updated) },
+                        textStyle = bodyStyle(fontScale).copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 30.dp)
+                            .padding(horizontal = 20.dp, vertical = 6.dp)
+                            .focusRequester(focusRequesters.getOrPut(block.id) { FocusRequester() })
+                            .onFocusChanged { state ->
+                                if (state.isFocused) activeBlockId = block.id
+                            },
+                    )
                 }
             }
         }
+    }
+
+    if (fontOpen) {
+        AlertDialog(
+            onDismissRequest = { fontOpen = false },
+            title = { Text("字号") },
+            text = {
+                Column {
+                    listOf(0 to "小", 1 to "标准", 2 to "大").forEach { (value, label) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    fontScale = value
+                                    fontOpen = false
+                                }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = label,
+                                style = bodyStyle(value),
+                                color = if (fontScale == value) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { fontOpen = false }) { Text("关闭") } },
+        )
     }
 
     if (paletteOpen) {
@@ -477,6 +622,21 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
                 viewModel.setPalette(currentNote(), index)
             },
             onDismiss = { paletteOpen = false },
+        )
+    }
+
+    val removing = pendingRemove
+    if (removing != null) {
+        ConfirmDialog(
+            title = "移除这张图片？",
+            text = "图片会从笔记和存储中删除。",
+            confirmText = "移除",
+            destructive = true,
+            onConfirm = {
+                pendingRemove = null
+                removeImageBlock(removing)
+            },
+            onDismiss = { pendingRemove = null },
         )
     }
 
@@ -496,37 +656,65 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
     }
 }
 
+private fun colorLabel(index: Int): String = when (index) {
+    1 -> "黄色"
+    2 -> "绿色"
+    3 -> "蓝色"
+    else -> "粉色"
+}
+
+private fun newTextBlock() = NoteBlock(id = UUID.randomUUID().toString())
+
 @Composable
-private fun QuickBar(
-    boldActive: Boolean,
-    italicActive: Boolean,
-    underlineActive: Boolean,
-    onBold: () -> Unit,
-    onItalic: () -> Unit,
-    onUnderline: () -> Unit,
-    onBullet: () -> Unit,
-    onNumber: () -> Unit,
-    attach: @Composable () -> Unit,
+private fun ImageBlock(
+    file: File,
+    onOpen: () -> Unit,
+    onRemove: () -> Unit,
 ) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 2.dp) {
-        Row(
+    val bitmap by produceState<Bitmap?>(initialValue = null, key1 = file.absolutePath) {
+        value = withContext(Dispatchers.IO) { decodeImage(file) }
+    }
+    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        val image = bitmap
+        if (image != null) {
+            Image(
+                bitmap = image.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.FillWidth,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(onClick = onOpen),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(140.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            )
+        }
+        IconButton(
+            onClick = onRemove,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                .align(Alignment.TopEnd)
+                .padding(6.dp)
+                .size(28.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
         ) {
-            FormatChip("B", active = boldActive, weight = FontWeight.Bold, onClick = onBold)
-            FormatChip("I", active = italicActive, weight = FontWeight.Medium, italic = true, onClick = onItalic)
-            FormatChip("U", active = underlineActive, weight = FontWeight.Medium, underline = true, onClick = onUnderline)
-            Spacer(Modifier.width(6.dp))
-            ToolIcon(R.drawable.ic_bullet, "分点") { onBullet() }
-            ToolIcon(R.drawable.ic_number, "编号") { onNumber() }
-            Spacer(Modifier.weight(1f))
-            attach()
+            Icon(Icons.Filled.Close, contentDescription = "移除图片", modifier = Modifier.size(14.dp))
         }
     }
 }
+
+private fun decodeImage(file: File): Bitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    var sample = 1
+    while (bounds.outWidth / sample > 1600) sample *= 2
+    BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+}.getOrNull()
 
 @Composable
 private fun FormatChip(

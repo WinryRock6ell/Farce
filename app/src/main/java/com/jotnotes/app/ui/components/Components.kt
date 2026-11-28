@@ -63,7 +63,7 @@ fun NoteCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            val preview = plainPreview(note.text, 80)
+            val preview = plainPreview(note.plainText, 80)
             if (preview.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
                 Text(

@@ -61,7 +61,7 @@ fun SearchScreen(viewModel: AppViewModel, snackbar: SnackbarHostState) {
         } else {
             notes.filterNot { it.trashed }.filter { note ->
                 note.title.contains(trimmed, ignoreCase = true) ||
-                    note.text.contains(trimmed, ignoreCase = true)
+                    note.plainText.contains(trimmed, ignoreCase = true)
             }
         }
     }
@@ -121,7 +121,7 @@ fun SearchScreen(viewModel: AppViewModel, snackbar: SnackbarHostState) {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        val preview = plainPreview(note.text, 90)
+                        val preview = plainPreview(note.plainText, 90)
                         if (preview.isNotEmpty()) {
                             Spacer(Modifier.height(3.dp))
                             Text(
