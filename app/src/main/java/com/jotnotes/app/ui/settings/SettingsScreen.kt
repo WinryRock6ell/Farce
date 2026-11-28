@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.jotnotes.app.BuildConfig
 import com.jotnotes.app.data.SettingsStore
 import com.jotnotes.app.ui.AppViewModel
 
@@ -96,7 +97,7 @@ fun SettingsScreen(viewModel: AppViewModel, snackbar: SnackbarHostState) {
             )
             SettingRow(
                 title = "关于",
-                subtitle = "Farce 2.0",
+                subtitle = "Farce ${BuildConfig.VERSION_NAME}",
                 onClick = { aboutOpen = true },
             )
         }
