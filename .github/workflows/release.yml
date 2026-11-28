@@ -42,7 +42,7 @@ jobs:
         run: gradle assembleDebug --no-daemon -PappVersionName=${{ steps.version.outputs.version }}
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk "jot-${{ steps.version.outputs.version }}-debug.apk"
+        run: cp app/build/outputs/apk/debug/app-debug.apk "farce-${{ steps.version.outputs.version }}-debug.apk"
 
       - name: Publish release
         env:
@@ -51,10 +51,10 @@ jobs:
           gh release create "${{ steps.version.outputs.tag }}" \
             --title "Farce ${{ steps.version.outputs.version }}" \
             --generate-notes \
-            "jot-${{ steps.version.outputs.version }}-debug.apk"
+            "farce-${{ steps.version.outputs.version }}-debug.apk"
 
       - name: Keep the APK as a workflow artifact too
         uses: actions/upload-artifact@v4
         with:
           name: release-apk
-          path: jot-*-debug.apk
+          path: farce-*-debug.apk
