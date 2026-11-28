@@ -6,14 +6,15 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,16 +23,17 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,7 +46,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -55,8 +56,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
@@ -67,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.jotnotes.app.R
 import com.jotnotes.app.data.Note
 import com.jotnotes.app.data.TextSpan
 import com.jotnotes.app.ui.AppViewModel
@@ -90,6 +95,20 @@ private const val UNDO_GROUP_MS = 800L
 private const val UNDO_LIMIT = 60
 private const val SAVE_DELAY_MS = 500L
 
+/** Closer to a phone note app: larger body text with generous line spacing. */
+private val NoteTitleStyle = TextStyle(
+    fontSize = 22.sp,
+    lineHeight = 32.sp,
+    fontWeight = FontWeight.SemiBold,
+    letterSpacing = 0.2.sp,
+)
+
+private val NoteBodyStyle = TextStyle(
+    fontSize = 17.sp,
+    lineHeight = 30.sp,
+    letterSpacing = 0.3.sp,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHostState) {
@@ -111,7 +130,7 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
     var attachments by remember(noteId) { mutableStateOf(loaded.attachments) }
     var palette by remember(noteId) { mutableStateOf(loaded.palette) }
     var value by remember(noteId) {
-        mutableStateOf(TextFieldValue(toAnnotated(loaded.text, loaded.spans), TextRange(0)))
+        mutableStateOf(TextFieldValue(toAnnotated(loaded.text, loaded.spans), TextRange(loaded.text.length)))
     }
 
     val undoStack = remember(noteId) { ArrayDeque<Snapshot>() }
@@ -253,6 +272,7 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         contentWindowInsets = WindowInsets(0),
+        modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
         topBar = {
             TopAppBar(
                 title = { Text(notebookName.ifEmpty { "笔记" }) },
@@ -262,6 +282,20 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
                     }
                 },
                 actions = {
+                    IconButton(onClick = { undo() }, enabled = undoCount > 0) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_undo),
+                            contentDescription = "上一步",
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    IconButton(onClick = { redo() }, enabled = redoCount > 0) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_redo),
+                            contentDescription = "下一步",
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                     IconButton(onClick = { menuOpen = true }) {
                         Icon(Icons.Filled.MoreVert, contentDescription = "更多")
                     }
@@ -291,25 +325,57 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
                 },
             )
         },
+        bottomBar = {
+            QuickBar(
+                boldActive = boldActive,
+                italicActive = italicActive,
+                underlineActive = underlineActive,
+                onBold = { toggleFormat(StyleKind.BOLD) },
+                onItalic = { toggleFormat(StyleKind.ITALIC) },
+                onUnderline = { toggleFormat(StyleKind.UNDERLINE) },
+                onBullet = { toggleList(numbered = false) },
+                onNumber = { toggleList(numbered = true) },
+                attach = {
+                    Box {
+                        ToolIcon(R.drawable.ic_attach, "附件") { attachOpen = true }
+                        DropdownMenu(expanded = attachOpen, onDismissRequest = { attachOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("图片") },
+                                onClick = {
+                                    attachOpen = false
+                                    imagePicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("文件") },
+                                onClick = {
+                                    attachOpen = false
+                                    filePicker.launch(arrayOf("*/*"))
+                                },
+                            )
+                        }
+                    }
+                },
+            )
+        },
     ) { padding ->
         Column(
             modifier = Modifier
-                .padding(top = padding.calculateTopPadding())
+                .padding(padding)
                 .fillMaxSize()
-                .background(noteBackground(palette, dark))
-                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
+                .background(noteBackground(palette, dark)),
         ) {
             BasicTextField(
                 value = title,
                 onValueChange = { title = it.replace("\n", "") },
                 singleLine = true,
-                textStyle = MaterialTheme.typography.headlineSmall.copy(
-                    color = MaterialTheme.colorScheme.onSurface,
-                ),
+                textStyle = NoteTitleStyle.copy(color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
             )
 
             HorizontalDivider(
@@ -321,12 +387,12 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
             ) {
                 if (value.text.isEmpty()) {
                     Text(
                         text = "开始写…",
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = NoteBodyStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                     )
                 }
@@ -344,9 +410,7 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
                             force = false,
                         )
                     },
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
-                    ),
+                    textStyle = NoteBodyStyle.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -357,12 +421,12 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     attachments.forEach { attachment ->
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier.clickable {
                                 Files.open(
@@ -401,43 +465,6 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
                     }
                 }
             }
-
-            QuickBar(
-                canUndo = undoCount > 0,
-                canRedo = redoCount > 0,
-                boldActive = boldActive,
-                italicActive = italicActive,
-                underlineActive = underlineActive,
-                onUndo = { undo() },
-                onRedo = { redo() },
-                onBold = { toggleFormat(StyleKind.BOLD) },
-                onItalic = { toggleFormat(StyleKind.ITALIC) },
-                onUnderline = { toggleFormat(StyleKind.UNDERLINE) },
-                onBullet = { toggleList(numbered = false) },
-                onNumber = { toggleList(numbered = true) },
-            ) {
-                Box {
-                    BarButton("附件", onClick = { attachOpen = true })
-                    DropdownMenu(expanded = attachOpen, onDismissRequest = { attachOpen = false }) {
-                        DropdownMenuItem(
-                            text = { Text("图片") },
-                            onClick = {
-                                attachOpen = false
-                                imagePicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                )
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("文件") },
-                            onClick = {
-                                attachOpen = false
-                                filePicker.launch(arrayOf("*/*"))
-                            },
-                        )
-                    }
-                }
-            }
         }
     }
 
@@ -471,13 +498,9 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
 
 @Composable
 private fun QuickBar(
-    canUndo: Boolean,
-    canRedo: Boolean,
     boldActive: Boolean,
     italicActive: Boolean,
     underlineActive: Boolean,
-    onUndo: () -> Unit,
-    onRedo: () -> Unit,
     onBold: () -> Unit,
     onItalic: () -> Unit,
     onUnderline: () -> Unit,
@@ -489,53 +512,68 @@ private fun QuickBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 6.dp, vertical = 2.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            BarButton("上一步", enabled = canUndo, onClick = onUndo)
-            BarButton("下一步", enabled = canRedo, onClick = onRedo)
-            BarButton("B", weight = FontWeight.Bold, active = boldActive, onClick = onBold)
-            BarButton("I", italic = true, active = italicActive, onClick = onItalic)
-            BarButton("U", underline = true, active = underlineActive, onClick = onUnderline)
-            BarButton("•", onClick = onBullet)
-            BarButton("1.", onClick = onNumber)
+            FormatChip("B", active = boldActive, weight = FontWeight.Bold, onClick = onBold)
+            FormatChip("I", active = italicActive, weight = FontWeight.Medium, italic = true, onClick = onItalic)
+            FormatChip("U", active = underlineActive, weight = FontWeight.Medium, underline = true, onClick = onUnderline)
+            Spacer(Modifier.width(6.dp))
+            ToolIcon(R.drawable.ic_bullet, "分点") { onBullet() }
+            ToolIcon(R.drawable.ic_number, "编号") { onNumber() }
+            Spacer(Modifier.weight(1f))
             attach()
         }
     }
 }
 
 @Composable
-private fun BarButton(
+private fun FormatChip(
     label: String,
-    enabled: Boolean = true,
-    active: Boolean = false,
-    weight: FontWeight = FontWeight.Normal,
+    active: Boolean,
+    weight: FontWeight,
     italic: Boolean = false,
     underline: Boolean = false,
     onClick: () -> Unit,
 ) {
-    TextButton(
-        onClick = onClick,
-        enabled = enabled,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-        colors = ButtonDefaults.textButtonColors(
-            contentColor = if (active) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
-        ),
+    val background by animateColorAsState(
+        targetValue = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent,
+        label = "format-background-$label",
+    )
+    val foreground by animateColorAsState(
+        targetValue = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        label = "format-foreground-$label",
+    )
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(background)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             style = TextStyle(
-                fontSize = 14.sp,
+                fontSize = 16.sp,
                 fontWeight = weight,
                 fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
                 textDecoration = if (underline) TextDecoration.Underline else null,
             ),
+            color = foreground,
+        )
+    }
+}
+
+@Composable
+private fun ToolIcon(iconRes: Int, label: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(42.dp)) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = label,
+            modifier = Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

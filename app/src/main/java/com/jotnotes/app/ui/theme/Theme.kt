@@ -3,7 +3,9 @@ package com.jotnotes.app.ui.theme
 import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -16,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.jotnotes.app.data.SettingsStore
@@ -108,6 +111,15 @@ private val DarkColors = darkColorScheme(
     scrim = Color(0xFF000000),
 )
 
+/** Shared corner radii: every surface, menu and dialog inherits these. */
+private val FarceShapes = Shapes(
+    extraSmall = RoundedCornerShape(12.dp),
+    small = RoundedCornerShape(16.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(26.dp),
+    extraLarge = RoundedCornerShape(30.dp),
+)
+
 val JotTypography = Typography(
     headlineSmall = TextStyle(
         fontSize = 24.sp,
@@ -190,6 +202,7 @@ fun JotTheme(
     MaterialTheme(
         colorScheme = colorScheme,
         typography = JotTypography,
+        shapes = FarceShapes,
         content = content,
     )
 }

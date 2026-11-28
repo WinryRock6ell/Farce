@@ -1,6 +1,12 @@
 package com.jotnotes.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -41,13 +47,23 @@ fun FarceApp(viewModel: AppViewModel) {
             viewModel.goBack()
         }
 
-        when (val screen = viewModel.screen) {
-            Screen.Home -> HomeScreen(viewModel, snackbar)
-            is Screen.Notebook -> NotebookScreen(viewModel, screen.id, snackbar)
-            is Screen.Editor -> EditorScreen(viewModel, screen.noteId, snackbar)
-            Screen.Search -> SearchScreen(viewModel, snackbar)
-            Screen.Trash -> TrashScreen(viewModel, snackbar)
-            Screen.Settings -> SettingsScreen(viewModel, snackbar)
+        AnimatedContent(
+            targetState = viewModel.screen,
+            transitionSpec = {
+                (fadeIn(animationSpec = tween(220)) +
+                    slideInHorizontally(animationSpec = tween(220)) { width -> width / 24 })
+                    .togetherWith(fadeOut(animationSpec = tween(160)))
+            },
+            label = "screen",
+        ) { screen ->
+            when (screen) {
+                Screen.Home -> HomeScreen(viewModel, snackbar)
+                is Screen.Notebook -> NotebookScreen(viewModel, screen.id, snackbar)
+                is Screen.Editor -> EditorScreen(viewModel, screen.noteId, snackbar)
+                Screen.Search -> SearchScreen(viewModel, snackbar)
+                Screen.Trash -> TrashScreen(viewModel, snackbar)
+                Screen.Settings -> SettingsScreen(viewModel, snackbar)
+            }
         }
     }
 }

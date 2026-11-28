@@ -59,12 +59,28 @@ fun isActive(spans: List<TextSpan>, start: Int, end: Int, kind: StyleKind): Bool
 fun toggleStyle(spans: List<TextSpan>, start: Int, end: Int, kind: StyleKind): List<TextSpan> {
     if (start >= end) return spans
     val turnOn = !isActive(spans, start, end, kind)
-    var result = cut(spans, start)
-    result = cut(result, end)
-    result = result.map { span ->
-        if (span.start >= start && span.end <= end) span.with(kind, turnOn) else span
+    val cutSpans = cut(cut(spans, start), end)
+
+    val inside = cutSpans.filter { it.start >= start && it.end <= end }.sortedBy { it.start }
+    val outside = cutSpans.filterNot { it.start >= start && it.end <= end }
+
+    // Rebuild the selection as a gapless sequence: unstyled gaps must become real
+    // spans, otherwise turning a style on would have nothing to modify.
+    val segments = ArrayList<TextSpan>()
+    var cursor = start
+    for (span in inside) {
+        if (span.start > cursor) segments.add(TextSpan(cursor, span.start))
+        segments.add(span)
+        cursor = maxOf(cursor, span.end)
     }
-    return normalizeSpans(result)
+    if (cursor < end) segments.add(TextSpan(cursor, end))
+
+    val updated = segments.mapNotNull { span ->
+        val segmentStart = span.start.coerceIn(start, end)
+        val segmentEnd = span.end.coerceIn(start, end)
+        if (segmentEnd <= segmentStart) null else span.with(kind, turnOn).copy(start = segmentStart, end = segmentEnd)
+    }
+    return normalizeSpans(outside + updated)
 }
 
 /** Splits spans that cross [at] so a boundary exists there. */
