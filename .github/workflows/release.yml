@@ -49,7 +49,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${{ steps.version.outputs.tag }}" \
-            --title "简记 ${{ steps.version.outputs.version }}" \
+            --title "Farce ${{ steps.version.outputs.version }}" \
             --generate-notes \
             "jot-${{ steps.version.outputs.version }}-debug.apk"
 
