@@ -152,7 +152,15 @@ fun EditorScreen(viewModel: AppViewModel, noteId: String, snackbar: SnackbarHost
     val notebookName = viewModel.notebook(loaded.notebookId)?.name.orEmpty()
 
     var title by remember(noteId) { mutableStateOf(loaded.title) }
-    var blocks by remember(noteId) { mutableStateOf(loaded.blocks.ifEmpty { listOf(newTextBlock()) }) }
+    var blocks by remember(noteId) {
+        val base = loaded.blocks.ifEmpty { listOf(newTextBlock()) }
+        // Notes written before inline images kept pictures in the attachment list.
+        val referenced = base.mapNotNull { it.imageId }.toSet()
+        val orphans = loaded.attachments
+            .filterNot { it.id in referenced }
+            .map { NoteBlock(id = UUID.randomUUID().toString(), imageId = it.id) }
+        mutableStateOf((base + orphans).ifEmpty { listOf(newTextBlock()) })
+    }
     var attachments by remember(noteId) { mutableStateOf(loaded.attachments) }
     var palette by remember(noteId) { mutableStateOf(loaded.palette) }
     var fontScale by remember(noteId) { mutableStateOf(loaded.fontScale) }
@@ -674,7 +682,7 @@ private fun ImageBlock(
     val bitmap by produceState<Bitmap?>(initialValue = null, key1 = file.absolutePath) {
         value = withContext(Dispatchers.IO) { decodeImage(file) }
     }
-    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
         val image = bitmap
         if (image != null) {
             Image(

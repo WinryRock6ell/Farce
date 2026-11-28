@@ -17,6 +17,10 @@ private val HIGHLIGHT_ARGB = listOf(0x66FFE066, 0x66A5E887, 0x6682C8F2, 0x66F5A9
 fun highlightColor(index: Int): Color =
     if (index in 1..HIGHLIGHT_ARGB.size) Color(HIGHLIGHT_ARGB[index - 1]) else Color.Transparent
 
+/** Same palette as a raw ARGB int, for the PDF renderer. */
+fun highlightArgb(index: Int): Int =
+    if (index in 1..HIGHLIGHT_ARGB.size) HIGHLIGHT_ARGB[index - 1] else 0
+
 private fun TextSpan.has(kind: StyleKind): Boolean = when (kind) {
     StyleKind.BOLD -> bold
     StyleKind.ITALIC -> italic

@@ -146,7 +146,7 @@ object PdfExport {
             }
             if (span.highlight > 0) {
                 spannable.setSpan(
-                    BackgroundColorSpan(highlightColor(span.highlight).toArgb()),
+                    BackgroundColorSpan(highlightArgb(span.highlight)),
                     start,
                     end,
                     Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
