@@ -14,7 +14,7 @@ android {
         targetSdk = 34
         versionCode = 2
         // CI can override with -PappVersionName=1.2 so releases carry the right version.
-        versionName = (project.findProperty("appVersionName") as String?) ?: "2.0"
+        versionName = (project.findProperty("appVersionName") as String?) ?: "2.4"
         vectorDrawables { useSupportLibrary = true }
     }
 
